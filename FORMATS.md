@@ -66,16 +66,17 @@ holder has no use for one, and holding it would let them recognise a device.
 
 ---
 
-## 3. `0x51` — an authentication assertion, 82 signed bytes
+## 3. `0x51` — an authentication assertion, 106 signed bytes
 
 ```
 offset  len  field
      0    1  0x51          the domain tag
-     1    1  0x01          format version
+     1    1  0x02          format version
      2   32  election      the SEALED manifest hash
     34   32  code_hash     SHA-256 over the code's UTF-8 bytes
-    66    8  asserted_at   MILLISECONDS since 1970-01-01T00:00:00Z, big-endian signed
-            = 82
+    66   32  challenge     32 bytes THE RELYING PARTY MINTED
+    98    8  asserted_at   MILLISECONDS since 1970-01-01T00:00:00Z, big-endian signed
+            = 106
 ```
 
 Signed with **Ed25519** over exactly those 82 bytes, by the **assertion** key.
@@ -88,34 +89,68 @@ a retained hint if it were kept is the field this artefact cannot do without, an
 one; a provider that asserted entitlement would be answering the roll holder's question. This says
 one thing: *this code authenticated to this provider, for this election, at this moment.*
 
-**WHAT A VERIFIER MUST DO WITH IT, all four**: verify under the key **it was provisioned with** (not
+**WHAT A VERIFIER MUST DO WITH IT, all five**: verify under the key **it was provisioned with** (not
 the key the artefact carries — that proves only internal consistency); **compare** the election
 rather than trust the field; bound the age **in both directions**, because an assertion from the
-future is the only evidence a recipient gets that two clocks disagree; and recompute `code_hash` from
-the clear code.
+future is the only evidence a recipient gets that two clocks disagree; recompute `code_hash` from the
+clear code; and **compare the challenge against the one it minted**, in constant time.
 
-### Version 2, and what it adds
+### THE CHALLENGE, and what the relying party owes
 
-**`auth_assertion 2` adds a 32-byte challenge** minted by the relying party, which is what makes an
-assertion single-use rather than merely fresh — `evote.lks` question 78. A version-1 reader refuses a
-version-2 artefact and the reverse, by name, which is what the version byte is for.
+**32 bytes the relying party minted, and the one field in this layout whose value may not come from
+this side.** A nonce the asserting party chose for itself proves nothing at all.
+
+**IT IS HALF A MECHANISM, and the other half is not in this file.** A nonce is worth nothing unless
+the relying party **remembers which ones it issued and spends them**, so a verifier that is handed a
+challenge can only confirm that the assertion answers *that value*. **A relying party therefore owes
+three things**, and an implementation that skips any of them has a fresh assertion and not a
+single-use one:
+
+1. **mint** it from a cryptographically secure source — an attacker who can predict the next
+   challenge can have one signed in advance;
+2. **spend** it on presentation, before anything else, **once**, atomically — so that two concurrent
+   presentations of one assertion cannot both succeed;
+3. **expire** it, so a minted-and-never-presented challenge does not accumulate.
+
+**WHAT THE PAIR BUYS, and the second one is the attack somebody actually mounts.** *Replay:* an
+intercepted assertion is worthless, because the challenge it answers was spent by the presentation it
+was intercepted from. *Relay:* a page that tricks a person into authenticating cannot forward the
+result, because the challenge inside it fits the attacker's own session and no other.
+
+**AND THE DEVICE SIGNS OVER IT TOO** (§4), which is what makes the chain hold rather than merely
+lengthen it: without that, this provider could answer a challenge **the device never saw**, and what
+the pair attested would be the provider's liveness rather than the person's.
+
+### Version 1 is withdrawn
+
+**`auth_assertion 1` was 82 bytes and had no challenge**, so it was **fresh and not single-use**:
+an intercepted one authenticated its holder for the rest of its life. Nothing produces or accepts one
+now — `parse` refuses it **by name** — because accepting one would be the weak path left open while
+the format said otherwise, **which is worse than never having closed it**: a reader would check the
+version and be wrong.
 
 ---
 
-## 4. `0x52` — a device proof, 82 signed bytes, and it goes nowhere
+## 4. `0x52` — a device proof, 106 signed bytes, and it goes nowhere
 
 ```
 offset  len  field
      0    1  0x52          the domain tag
-     1    1  0x01          format version
+     1    1  0x02          format version
      2   32  election      the SEALED manifest hash
     34   32  code_hash     SHA-256 over the code's UTF-8 bytes
-    66    8  proved_at     MILLISECONDS since the epoch, big-endian signed
-            = 82
+    66   32  challenge     the RELYING PARTY's, passed through to the device
+    98    8  proved_at     MILLISECONDS since the epoch, big-endian signed
+            = 106
 ```
 
 Signed with **Ed25519** by the **device** key, and **verified against the public half recorded at
 enrolment** — never against the key that signed it, which would be a program agreeing with itself.
+
+**THE CHALLENGE TRAVELS ALL THE WAY TO THE DEVICE**, which is version 2's reason here: relying party
+→ provider → device, and back signed twice. A device proof made for one nonce does not verify for
+another, so **this provider cannot answer a challenge the device never saw** — and the person's
+presence is what the pair attests rather than this software's.
 
 **WHY A RELYING PARTY NEVER SEES ONE.** In the real system a national provider authenticates the
 person and the relying party verifies **the provider's** assertion, not a citizen's key. This
@@ -131,10 +166,11 @@ Every artefact that travels is rendered as **one `key value` line per field**, w
 lines, and **the clear code beside the hash that was signed**:
 
 ```
-auth_assertion     1
+auth_assertion     2
 election           8EB0852651B1F4E7...
 code               991218-23663
 code_hash          A3F1...
+challenge          11223344556677889900AABBCCDDEEFF...
 asserted_at        2026-12-05T09:14:02.037Z
 provider_key       302A300506032B6570032100...
 provider_signature 7C0E...
@@ -162,8 +198,13 @@ one out first.
 - **How long an assertion lives.** The relying party's choice, provisioned on its side. This file
   says the timestamp's units and that the bound is two-sided.
 - **Revocation.** Not built, and nothing in these formats can take an identity off a device.
-- **Whether an assertion may be presented twice.** `evote.lks` question 78, and §3's version 2 is how
-  the answer arrives.
+- **Whether a challenge has already been spent.** §3 says what a relying party owes and this format
+  cannot check any of it: a verifier forked per presentation holds nothing between invocations. The
+  memory lives where the relying party's key does, which is where `evote.lks` question 78 put it.
+- **What a relying party does with a `NOT CHECKED` line.** The verifier exits 0 without a provider
+  key, without a maximum age and without a challenge, because a third party reading an assertion out
+  of a file has none of the three. **A DEPLOYMENT MUST PASS ALL THREE**, and that is its own
+  configuration's rule rather than this format's.
 
 ---
 

@@ -51,7 +51,7 @@ enrolment authorises **authentication**, not eligibility. In the real system PML
 ./enrol.sh one  out/keys <ELECTION> <CODE>        # enrol one identity
 ./enrol.sh roll out/keys <ELECTION> <ROLL.TSV> 20 # enrol the first N eligible
 ./enrol.sh deliver <REGISTER> out/records/<CODE>.txt
-./enrol.sh auth out/keys <ELECTION> <CODE>        # AUTHENTICATE an enrolled code
+./enrol.sh auth out/keys <ELECTION> <CODE> <CHALLENGE>   # AUTHENTICATE one
 ./enrol.sh login <IDENTITY> out/keys <ELECTION> <CODE>   # the whole leg
 ```
 
@@ -66,14 +66,14 @@ enrolment authority must not silently invalidate every authentication.
 | `src/.../EnrolmentRecord.java` | the `0x50` format — 74 fixed big-endian signed bytes, rendered as text with the clear code beside the hash that was signed |
 | `src/.../CheckEnrolment.java` | **what the roll's holder forks.** Exit 0 accepted, 1 refused, and *unreadable* is its own verdict |
 | `src/.../Enrol.java` | binds a device key to one code, records the binding **here and nowhere else**, and signs the mark |
-| `src/.../AuthAssertion.java` | the `0x51` format — 82 signed bytes, with `asserted_at` in **milliseconds**, because an assertion's whole value is freshness |
-| `src/.../DeviceProof.java` | the `0x52` format — the device's proof of possession, **and it never leaves this product** |
+| `src/.../AuthAssertion.java` | the `0x51` format — **106 signed bytes at version 2**, with a 32-byte **challenge the relying party minted** and `asserted_at` in milliseconds |
+| `src/.../DeviceProof.java` | the `0x52` format — the device's proof of possession **over that same challenge**, and **it never leaves this product** |
 | `src/.../Authenticate.java` | the authenticator: the device signs, this verifies that **against the binding `devices.tsv` recorded**, and only then signs the assertion |
 | `src/.../CheckAssertion.java` | **what the identity role forks**, for the same reason the roll's holder forks the other one. Four checks, and **freshness is one of them** |
 | `src/.../Devices.java` | the recorded bindings, read back — and **a code recorded twice is a refusal**, because nothing here can tell which device the person holds |
 | `src/.../Keys.java` | the two authority keys, each **refused a replacement** on its own |
 | `test/.../EnrolmentRecordTest.java` | **18 checks** — the layout, the round trip, and six refusals |
-| `test/.../AuthAssertionTest.java` | **27 checks** — the layout, the round trip to the millisecond, freshness on both sides, and a device that is not the enrolled one |
+| `test/.../AuthAssertionTest.java` | **36 checks** — the layout, the round trip to the millisecond, the challenge compared and edited, freshness on both sides, and a device that is not the enrolled one |
 
 ## IT DEPENDS ON NOTHING, and that is a property rather than a boast
 
@@ -127,9 +127,10 @@ refused rather than believed.
   out a one-time code bound to **one** roll code, and the device redeems it. **Not built.** Until it
   is, what this product can support is *a device bound to a code that was on the roll* and not *a
   device handed to the person that code names*.
-- **Single-use assertions.** `evote.lks` question 78 decided a **spent challenge** and
-  `auth_assertion 2` on 2026-12-05. **Not built.** Until it is, an assertion intercepted inside its
-  life is replayable.
+- ~~**Single-use assertions.**~~ **BUILT 2026-12-05** — `auth_assertion 2` carries a 32-byte
+  challenge the relying party minted, and the device signs over it too, so this product cannot answer
+  a nonce the device never saw. **The half that is not here is the memory**: minting, spending and
+  expiring are the relying party's, and [`FORMATS.md`](FORMATS.md) §3 says what it owes.
 
 ## The one relying party that exists
 

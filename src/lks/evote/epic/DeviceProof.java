@@ -33,15 +33,23 @@ import java.time.Instant;
  *      single component.
  *
  * ====================================================================
- * THE SIGNED BYTES -- 82, fixed and big-endian
+ * THE SIGNED BYTES -- 106, fixed and big-endian
  * ====================================================================
  *
  *     0   1   0x52, the domain tag for a device proof
- *     1   1   format version, 0x01
+ *     1   1   format version, 0x02
  *     2   32  election
  *     34  32  code_hash
- *     66  8   proved_at -- MILLISECONDS since 1970-01-01T00:00:00Z
- *     = 82
+ *     66  32  challenge -- the RELYING PARTY's, passed through to the device
+ *     98  8   proved_at -- MILLISECONDS since 1970-01-01T00:00:00Z
+ *     = 106
+ *
+ * THE CHALLENGE IS WHY VERSION 2 EXISTS, and it is the field that makes the
+ * chain hold rather than merely lengthen it. Without the device signing over
+ * the relying party's nonce, `epic.lks` could answer a challenge THE DEVICE
+ * NEVER SAW -- and the mechanism would then attest the provider's liveness
+ * instead of the person's, which is the one thing it is for. So the nonce
+ * travels relying party -> `epic.lks` -> device and comes back signed twice.
  *
  * THE SAME SHAPE AS AN ASSERTION AND A DIFFERENT TAG, which is the point: the
  * two are the same statement made by two parties, so a shared tag would let a
@@ -62,31 +70,38 @@ import java.time.Instant;
 public final class DeviceProof {
 
     public static final byte TAG = 0x52;
-    public static final byte VERSION = 0x01;
-    public static final int SIGNED_LENGTH = 82;
+    public static final byte VERSION = 0x02;
+    public static final int SIGNED_LENGTH = 106;
     private static final String ALGORITHM = "Ed25519";
 
     private DeviceProof() {
     }
 
-    public static byte[] signedBytes(byte[] election, String code, Instant provedAt) {
+    public static byte[] signedBytes(byte[] election, String code, byte[] challenge,
+            Instant provedAt) {
         if (election.length != 32) {
             throw new IllegalArgumentException("an election is a 32-byte manifest hash");
+        }
+        if (challenge == null || challenge.length != AuthAssertion.CHALLENGE_LENGTH) {
+            throw new IllegalArgumentException("a device proves possession over the RELYING"
+                    + " PARTY's challenge, which is " + AuthAssertion.CHALLENGE_LENGTH
+                    + " bytes");
         }
         return ByteBuffer.allocate(SIGNED_LENGTH)
                 .put(TAG)
                 .put(VERSION)
                 .put(election)
                 .put(EnrolmentRecord.codeHash(code))
+                .put(challenge)
                 .putLong(provedAt.toEpochMilli())
                 .array();
     }
 
     public static byte[] sign(PrivateKey deviceKey, byte[] election, String code,
-            Instant provedAt) throws GeneralSecurityException {
+            byte[] challenge, Instant provedAt) throws GeneralSecurityException {
         Signature signer = Signature.getInstance(ALGORITHM);
         signer.initSign(deviceKey);
-        signer.update(signedBytes(election, code, provedAt));
+        signer.update(signedBytes(election, code, challenge, provedAt));
         return signer.sign();
     }
 
@@ -97,11 +112,11 @@ public final class DeviceProof {
      * it would miss is a device key that is not the enrolled one.
      */
     public static boolean verify(PublicKey enrolledDeviceKey, byte[] election, String code,
-            Instant provedAt, byte[] signature) {
+            byte[] challenge, Instant provedAt, byte[] signature) {
         try {
             Signature verifier = Signature.getInstance(ALGORITHM);
             verifier.initVerify(enrolledDeviceKey);
-            verifier.update(signedBytes(election, code, provedAt));
+            verifier.update(signedBytes(election, code, challenge, provedAt));
             return verifier.verify(signature);
         } catch (GeneralSecurityException e) {
             return false;

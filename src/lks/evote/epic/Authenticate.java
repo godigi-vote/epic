@@ -17,7 +17,13 @@ import java.util.Locale;
  * evote.lks's docs/THE-ENROLMENT-SYNC.md's flow. Built 2026-12-05.
  *
  *   java -cp &lt;classes&gt; lks.evote.epic.Authenticate \
- *       &lt;keyDirectory&gt; &lt;electionHash&gt; &lt;code&gt; &lt;out.txt&gt; [&lt;assertedAt&gt;]
+ *       &lt;keyDirectory&gt; &lt;electionHash&gt; &lt;code&gt; &lt;challengeHex&gt; &lt;out.txt&gt; \
+ *       [&lt;assertedAt&gt;]
+ *
+ * THE CHALLENGE IS AN ARGUMENT AND NOT SOMETHING THIS PROGRAM INVENTS -- the
+ * relying party minted it and holds it single-use, and a nonce the asserting
+ * party chose for itself would prove nothing at all. Fetch one, pass it here,
+ * present what comes out.
  *
  * ====================================================================
  * WHAT IT REPLACES
@@ -61,20 +67,34 @@ public final class Authenticate {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 4) {
+        if (args.length < 5) {
             System.err.println("usage: Authenticate <keyDirectory> <electionHash> <code>"
-                    + " <out.txt> [<assertedAt:ISO-8601 instant>]");
+                    + " <challengeHex> <out.txt> [<assertedAt:ISO-8601 instant>]");
             System.err.println("  the code must ALREADY HAVE ENROLLED a device here --"
                     + " enrolment authorises authentication (question 76)");
+            System.err.println("  the challenge is 32 bytes the RELYING PARTY minted: GET its"
+                    + " /challenge, and it is single-use on that side");
             System.exit(2);
         }
         Path keyDir = Path.of(args[0]);
         byte[] election = HexFormat.of().parseHex(args[1].toLowerCase(Locale.ROOT));
         String code = args[2];
-        Path out = Path.of(args[3]);
-        Instant assertedAt = args.length > 4 && !args[4].isEmpty()
-                ? Instant.parse(args[4])
+        byte[] challenge = HexFormat.of().parseHex(args[3].toLowerCase(Locale.ROOT));
+        Path out = Path.of(args[4]);
+        Instant assertedAt = args.length > 5 && !args[5].isEmpty()
+                ? Instant.parse(args[5])
                 : Instant.now();
+        if (challenge.length != AuthAssertion.CHALLENGE_LENGTH) {
+            // SAID HERE RATHER THAN AT THE SIGNATURE, because a truncated
+            // challenge is overwhelmingly a shell that lost a variable, and
+            // "the assertion does not verify" would send somebody looking at
+            // keys.
+            System.err.println("a challenge is " + AuthAssertion.CHALLENGE_LENGTH + " bytes of"
+                    + " hex and this one is " + challenge.length + ": nothing will be signed."
+                    + " It comes from the relying party's /challenge and is not ours to"
+                    + " invent.");
+            System.exit(2);
+        }
 
         if (!EnrolmentKeys.exists(keyDir, "assertion")) {
             System.err.println("no assertion key at " + keyDir + "/assertion.key -- run"
@@ -110,9 +130,14 @@ public final class Authenticate {
         }
         PrivateKey deviceKey = EnrolmentKeys.readPrivate(deviceKeyFile);
 
-        // (1) THE DEVICE'S PROOF, verified against the RECORDED binding.
-        byte[] proof = DeviceProof.sign(deviceKey, election, code, assertedAt);
-        if (!DeviceProof.verify(enrolled, election, code, assertedAt, proof)) {
+        // (1) THE DEVICE'S PROOF, OVER THE RELYING PARTY'S CHALLENGE, verified
+        // against the RECORDED binding. The challenge travels into the device's
+        // own signature and not only into the provider's: without that,
+        // `epic.lks` could answer a nonce the device never saw, and what the
+        // pair attested would be this program's liveness rather than a
+        // person's.
+        byte[] proof = DeviceProof.sign(deviceKey, election, code, challenge, assertedAt);
+        if (!DeviceProof.verify(enrolled, election, code, challenge, assertedAt, proof)) {
             System.err.println("the device proof does not verify under the key"
                     + " " + Devices.file(keyDir) + " recorded for " + code + ": the key file"
                     + " beside it is NOT the device that enrolled, and no assertion will be"
@@ -122,9 +147,9 @@ public final class Authenticate {
         }
 
         // (2) THE PROVIDER'S ASSERTION, and the proof above goes no further.
-        byte[] signature = AuthAssertion.sign(provider.getPrivate(), election, code,
+        byte[] signature = AuthAssertion.sign(provider.getPrivate(), election, code, challenge,
                 assertedAt);
-        AuthAssertion assertion = new AuthAssertion(election, code, assertedAt,
+        AuthAssertion assertion = new AuthAssertion(election, code, challenge, assertedAt,
                 provider.getPublic(), signature);
         if (!assertion.verify()) {
             throw new GeneralSecurityException("the assertion does not verify under the key"
@@ -137,12 +162,15 @@ public final class Authenticate {
                 + "citizen's key would be a relying party that had to hold one.\n"
                 + "THE DEVICE IS SIMULATED HERE -- both signatures were made by one\n"
                 + "program on one laptop, so this is evidence about code and not about a\n"
-                + "person being present."));
+                + "person being present. What the CHALLENGE buys is still real: this file\n"
+                + "fits one session on one recipient and is worthless once presented."));
 
         System.out.println("code          " + code);
         System.out.println("asserted_at   " + assertedAt);
-        System.out.println("device_proof  verified against the key devices.tsv recorded,"
-                + " and NOT written to the assertion");
+        System.out.println("challenge     " + args[3].toUpperCase(Locale.ROOT)
+                + "  -- the RECIPIENT's, and single-use on their side");
+        System.out.println("device_proof  verified against the key devices.tsv recorded, OVER"
+                + " THAT CHALLENGE, and NOT written to the assertion");
         System.out.println("written       " + out);
         System.out.println("NOT AN ENTITLEMENT: this says the code above authenticated, and"
                 + " nothing about whether it may vote. The register's roll answers that.");

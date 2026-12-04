@@ -43,15 +43,23 @@ import java.util.Map;
  * key `Enrol` bound to that code.
  *
  * ====================================================================
- * THE SIGNED BYTES -- 82, fixed and big-endian
+ * THE SIGNED BYTES -- 106, fixed and big-endian
  * ====================================================================
  *
  *     0   1   0x51, the domain tag for an authentication assertion
- *     1   1   format version, 0x01
+ *     1   1   format version, 0x02
  *     2   32  election -- the SEALED manifest hash
  *     34  32  code_hash -- SHA-256 over the code's UTF-8 bytes
- *     66  8   asserted_at -- MILLISECONDS since 1970-01-01T00:00:00Z
- *     = 82
+ *     66  32  challenge -- 32 bytes THE RELYING PARTY MINTED
+ *     98  8   asserted_at -- MILLISECONDS since 1970-01-01T00:00:00Z
+ *     = 106
+ *
+ * VERSION 1 WAS 82 BYTES AND HAD NO CHALLENGE, and nothing produces or accepts
+ * one now: `parse` refuses it by name, which is the whole job of a version byte.
+ * A v1 assertion was FRESH and not SINGLE-USE, so an intercepted one
+ * authenticated its holder for the rest of its life -- and accepting one here
+ * would be the weak path left open while the format said otherwise, which is
+ * the mistake this version exists to avoid repeating.
  *
  * A DIFFERENT TAG FROM AN ENROLMENT RECORD'S 0x50, AND THAT IS LOAD-BEARING
  * RATHER THAN TIDY: the two artefacts go to two parties, and a tag that was
@@ -75,24 +83,42 @@ import java.util.Map;
  * assert an age could assert the wrong one -- and nothing about a ballot, a
  * credential or a tally.
  *
- * WHAT IT DOES NOT PROVE, named here because the honest limit belongs beside
- * the format: AN INTERCEPTED ASSERTION IS REPLAYABLE INSIDE ITS LIFETIME. There
- * is no nonce in these bytes, because a nonce is worth nothing unless the
- * relying party REMEMBERS which ones it issued and spends them -- and that
- * memory is the retention decision 11 forbids this one component to acquire.
- * That trade is question 78 and it is not mine to settle; the version byte
- * above is how a single-use assertion arrives if it is settled the other way.
+ * ====================================================================
+ * WHAT THE CHALLENGE BUYS, AND IT IS NOT ONLY REPLAY
+ * ====================================================================
+ *
+ * A NONCE IS WORTH NOTHING UNLESS THE RELYING PARTY REMEMBERS WHICH ONES IT
+ * ISSUED AND SPENDS THEM, so these 32 bytes are half of a mechanism whose other
+ * half is on the other side. What the pair buys:
+ *
+ *   - REPLAY: an intercepted assertion is worthless, because the challenge it
+ *     answers has already been spent by the presentation that was intercepted.
+ *   - AND RELAY, which is the attack somebody actually mounts: a page that
+ *     tricks a person into authenticating cannot forward the result, because
+ *     the challenge inside it is one the ATTACKER was issued and the attacker's
+ *     own session is the only one it fits.
+ *
+ * THE RELYING PARTY MINTS IT AND THIS SIDE ONLY SIGNS OVER IT. A challenge
+ * `epic.lks` chose for itself would prove nothing at all -- it is the one field
+ * in this layout whose value must come from the party being convinced.
+ *
+ * AND THE DEVICE SIGNS OVER IT TOO (DeviceProof), which is what makes the chain
+ * hold: without that, `epic.lks` could answer a challenge the device never saw,
+ * and the whole mechanism would attest the provider's liveness rather than the
+ * person's.
  */
 public record AuthAssertion(
         byte[] election,
         String code,
+        byte[] challenge,
         Instant assertedAt,
         PublicKey providerKey,
         byte[] providerSignature) {
 
     public static final byte TAG = 0x51;
-    public static final byte VERSION = 0x01;
-    public static final int SIGNED_LENGTH = 82;
+    public static final byte VERSION = 0x02;
+    public static final int SIGNED_LENGTH = 106;
+    public static final int CHALLENGE_LENGTH = 32;
     private static final String ALGORITHM = "Ed25519";
 
     public AuthAssertion {
@@ -105,29 +131,49 @@ public record AuthAssertion(
         if (!code.equals(code.trim()) || code.chars().anyMatch(Character::isWhitespace)) {
             throw new IllegalArgumentException("a code carries no whitespace: " + code);
         }
+        // A SHORT CHALLENGE IS NOT A CHALLENGE. The layout is fixed-width, so a
+        // wrong length could not be signed at all -- but refusing it here says
+        // which field was wrong instead of leaving a caller with a buffer
+        // exception from ByteBuffer.put.
+        if (challenge == null || challenge.length != CHALLENGE_LENGTH) {
+            throw new IllegalArgumentException("a challenge is " + CHALLENGE_LENGTH
+                    + " bytes minted by the relying party, and this one is "
+                    + (challenge == null ? "absent" : challenge.length + " bytes"));
+        }
     }
 
-    /** The 82 bytes a provider signs. */
-    public static byte[] signedBytes(byte[] election, String code, Instant assertedAt) {
+    /** The 106 bytes a provider signs. */
+    public static byte[] signedBytes(byte[] election, String code, byte[] challenge,
+            Instant assertedAt) {
         return ByteBuffer.allocate(SIGNED_LENGTH)
                 .put(TAG)
                 .put(VERSION)
                 .put(election)
                 .put(EnrolmentRecord.codeHash(code))
+                .put(challenge)
                 .putLong(assertedAt.toEpochMilli())
                 .array();
     }
 
     public byte[] signedBytes() {
-        return signedBytes(election, code, assertedAt);
+        return signedBytes(election, code, challenge, assertedAt);
     }
 
-    public static byte[] sign(PrivateKey key, byte[] election, String code, Instant assertedAt)
-            throws GeneralSecurityException {
+    public static byte[] sign(PrivateKey key, byte[] election, String code, byte[] challenge,
+            Instant assertedAt) throws GeneralSecurityException {
         Signature signer = Signature.getInstance(ALGORITHM);
         signer.initSign(key);
-        signer.update(signedBytes(election, code, assertedAt));
+        signer.update(signedBytes(election, code, challenge, assertedAt));
         return signer.sign();
+    }
+
+    /**
+     * IS THIS THE CHALLENGE THE RECIPIENT MINTED? A constant-time comparison,
+     * because this is a secret-shaped value being compared against one an
+     * attacker supplied -- the same reason MessageDigest.isEqual exists.
+     */
+    public boolean answers(byte[] minted) {
+        return minted != null && java.security.MessageDigest.isEqual(challenge, minted);
     }
 
     /** Verified under the key the RECIPIENT holds, which is the only one that counts. */
@@ -192,9 +238,13 @@ public record AuthAssertion(
         sb.append("election           ").append(hex(election)).append('\n');
         sb.append("code               ").append(code).append('\n');
         sb.append("code_hash          ").append(hex(EnrolmentRecord.codeHash(code))).append('\n');
+        sb.append("challenge          ").append(hex(challenge)).append('\n');
         sb.append("asserted_at        ").append(assertedAt).append('\n');
         sb.append("provider_key       ").append(hex(providerKey.getEncoded())).append('\n');
         sb.append("provider_signature ").append(hex(providerSignature)).append('\n');
+        sb.append("# THE CHALLENGE ABOVE WAS MINTED BY THE RECIPIENT, not by epic.lks: a\n");
+        sb.append("# nonce the asserting party chose for itself would prove nothing. It is\n");
+        sb.append("# SINGLE-USE on that side, so this file is worthless once presented.\n");
         sb.append("# THE DEVICE'S OWN PROOF IS NOT HERE AND NEVER TRAVELS: epic.lks\n");
         sb.append("# checked it against the binding epic.lks recorded at enrolment, and a\n");
         sb.append("# relying party that verified a citizen's key would be a relying party\n");
@@ -215,7 +265,7 @@ public record AuthAssertion(
             }
         }
         for (String required : List.of("auth_assertion", "election", "code", "code_hash",
-                "asserted_at", "provider_key", "provider_signature")) {
+                "challenge", "asserted_at", "provider_key", "provider_signature")) {
             if (!f.containsKey(required)) {
                 throw new IllegalArgumentException("the assertion carries no " + required);
             }
@@ -237,6 +287,7 @@ public record AuthAssertion(
         return new AuthAssertion(
                 HexFormat.of().parseHex(f.get("election").toLowerCase(Locale.ROOT)),
                 code,
+                HexFormat.of().parseHex(f.get("challenge").toLowerCase(Locale.ROOT)),
                 Instant.parse(f.get("asserted_at")),
                 EnrolmentRecord.publicKey(f.get("provider_key")),
                 HexFormat.of().parseHex(f.get("provider_signature").toLowerCase(Locale.ROOT)));

@@ -12,7 +12,8 @@ import java.util.Locale;
  * VERIFY AN AUTHENTICATION ASSERTION, for the party about to act on one.
  *
  *   java -cp &lt;classes&gt; lks.evote.epic.CheckAssertion \
- *       &lt;assertion.txt&gt; &lt;electionHash&gt; [&lt;providerKey&gt;] [&lt;maxAgeSeconds&gt;]
+ *       &lt;assertion.txt&gt; &lt;electionHash&gt; [&lt;providerKey&gt;] [&lt;maxAgeSeconds&gt;] \
+ *       [&lt;challengeHex&gt;]
  *
  * Exit status: 0 the assertion is acceptable, 1 it is not -- so a caller tells
  * the two apart without reading prose, which is the contract CheckEnrolment and
@@ -44,7 +45,7 @@ import java.util.Locale;
  * repository has measured it.
  *
  * ====================================================================
- * THE FOUR THINGS IT CHECKS, AND WHY FRESHNESS IS ONE OF THEM
+ * THE FIVE THINGS IT CHECKS, AND WHY FRESHNESS IS ONE OF THEM
  * ====================================================================
  *
  *   1. it verifies under the key it carries -- internal consistency, which
@@ -65,11 +66,21 @@ import java.util.Locale;
  *      (3) -- a third party reading an assertion out of a file has no business
  *      being told what somebody else's session timeout was.
  *
- * WHAT IT CANNOT CHECK, named because the limit is the honest part: WHETHER
- * THIS ASSERTION HAS BEEN SEEN BEFORE. There is no nonce in the format and no
- * spent-set here, so an assertion intercepted inside its life is replayable --
- * and the memory that would prevent it is the retention decision 11 forbids
- * `roles/identity` to acquire. That trade is question 78.
+ *   5. AND IT ANSWERS THE CHALLENGE THE CALLER MINTED -- version 2, question
+ *      78, decided 2026-12-05. Given a challenge this compares it against the
+ *      SIGNED one, in constant time; given none it says NOT CHECKED and exits 0
+ *      for (3)'s reason, because a third party reading an assertion out of a
+ *      file has no session and no nonce to compare with.
+ *
+ * WHAT IT STILL CANNOT CHECK, AND IT IS NOT A LIMIT OF THIS PROGRAM: WHETHER
+ * THAT CHALLENGE HAS ALREADY BEEN SPENT. A nonce is worth nothing unless the
+ * relying party REMEMBERS which ones it issued and spends them, and a forked
+ * verifier holds nothing between invocations by construction. So the single-use
+ * half lives where the memory is -- `roles/identity`'s signing daemon mints and
+ * spends -- and this program checks only that the assertion answers the value
+ * it was handed. A CALLER THAT PASSES A CHALLENGE IT DID NOT MINT, OR ONE IT
+ * HAS ALREADY SPENT, GETS AN `accepted` VERDICT IT HAS NOT EARNED, and that is
+ * the caller's half of the mechanism rather than a gap in this one.
  */
 public final class CheckAssertion {
 
@@ -99,7 +110,7 @@ public final class CheckAssertion {
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
             System.err.println("usage: CheckAssertion <assertion.txt> <electionHash>"
-                    + " [<providerKeyBase64OrHex>] [<maxAgeSeconds>]");
+                    + " [<providerKeyBase64OrHex>] [<maxAgeSeconds>] [<challengeHex>]");
             System.exit(2);
         }
         Path file = Path.of(args[0]);
@@ -122,6 +133,7 @@ public final class CheckAssertion {
         Instant now = Instant.now();
         System.out.println("code        " + assertion.code());
         System.out.println("code_hash   " + hex(EnrolmentRecord.codeHash(assertion.code())));
+        System.out.println("challenge   " + hex(assertion.challenge()));
         System.out.println("asserted_at " + assertion.assertedAt());
         System.out.println("age_seconds " + assertion.age(now).toSeconds());
         System.out.println("election    " + hex(assertion.election()));
@@ -174,14 +186,28 @@ public final class CheckAssertion {
                     + " PASS ONE.");
         }
 
+        if (args.length > 4 && !args[4].isEmpty()) {
+            byte[] minted = HexFormat.of().parseHex(args[4].toLowerCase(Locale.ROOT));
+            ok("AND IT ANSWERS THE CHALLENGE THIS RECIPIENT MINTED, which is what makes it"
+                    + " this SESSION's and not merely recent -- a replayed or relayed"
+                    + " assertion answers somebody else's nonce",
+                    assertion.answers(minted));
+        } else {
+            System.out.println("    --   NOT CHECKED: no challenge was given, so this says"
+                    + " nothing about which session the assertion belongs to. A RELYING PARTY"
+                    + " MUST PASS ONE, and must have MINTED it and must SPEND it -- this"
+                    + " program holds nothing between invocations.");
+        }
+
         System.out.println("verdict     " + (failures == 0 ? "accepted" : "refused"));
         if (failures == 0) {
             System.out.println("    THE PROVIDER'S WORD THAT THIS CODE AUTHENTICATED, and"
                     + " nothing about whether it may vote or how old anybody is. The roll"
                     + " answers the first and the provider's own store the second.");
-            System.out.println("    AND NOT CHECKED BY ANYBODY: whether this assertion has"
-                    + " been presented before. There is no nonce in the format and no spent"
-                    + " set anywhere -- question 78.");
+            System.out.println("    AND NOT CHECKED HERE: whether that challenge was already"
+                    + " spent. The memory for it is the relying party's, which is where"
+                    + " question 78 put it -- a forked verifier holds nothing between"
+                    + " invocations.");
         }
         System.out.println(checks + " checks, " + failures + " failures");
         System.exit(failures == 0 ? 0 : 1);

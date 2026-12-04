@@ -7,14 +7,16 @@
 #   ./enrol.sh one  KEYDIR ELECTION CODE [OUT]  # enrol one identity
 #   ./enrol.sh roll KEYDIR ELECTION ROLL.TSV N  # enrol the first N eligible
 #   ./enrol.sh deliver REGISTER RECORD          # hand a record to the register
-#   ./enrol.sh auth KEYDIR ELECTION CODE [OUT]  # AUTHENTICATE one enrolled code
+#   ./enrol.sh auth KEYDIR ELECTION CODE CHALLENGE [OUT]   # AUTHENTICATE one
 #   ./enrol.sh login IDENTITY KEYDIR ELECTION CODE  # drive the whole leg
 #
 #     KEYDIR    where the two authority keys and the per-device keys live
 #     ELECTION  the sealed manifest_hash -- roles/manifest /manifest/hash
 #     ROLL.TSV  campus/out/roll.tsv, or any file in its grammar
 #     REGISTER  roles/register/standin's base URL
-#     IDENTITY  roles/identity's base URL
+#     IDENTITY  the relying party's identity tier -- its /challenge is fetched
+#     CHALLENGE 32 bytes of hex the RELYING PARTY minted. NOT OURS TO INVENT:
+#               a nonce the asserting party chose for itself proves nothing
 #
 # WHAT THIS IS AND IS NOT. `epic.lks` IS OUR SUBSTITUTE FOR eParaksts, and it
 # IDENTIFIES A PERSON IN OUR SCOPE -- question 76, 2026-12-04. The Android
@@ -144,9 +146,13 @@ auth)
     KEYDIR=${2:-}
     ELECTION=${3:-}
     CODE=${4:-}
-    OUT=${5:-out/assertion-$CODE.txt}
-    [ -n "$KEYDIR" ] && [ -n "$ELECTION" ] && [ -n "$CODE" ] || {
-        echo "usage: $0 auth KEYDIR ELECTION CODE [OUT]" >&2; exit 2; }
+    CHALLENGE=${5:-}
+    OUT=${6:-out/assertion-$CODE.txt}
+    [ -n "$KEYDIR" ] && [ -n "$ELECTION" ] && [ -n "$CODE" ] && [ -n "$CHALLENGE" ] || {
+        echo "usage: $0 auth KEYDIR ELECTION CODE CHALLENGE [OUT]" >&2
+        echo "  the CHALLENGE comes from the relying party's GET /challenge and is" >&2
+        echo "  SINGLE-USE there -- version 2, evote.lks question 78" >&2
+        exit 2; }
     mkdir -p out
     # AUTHENTICATION IS NOT ENROLMENT, and this verb refuses a code that has not
     # enrolled: enrolment authorises authentication (question 76), so the order
@@ -154,7 +160,8 @@ auth)
     # is made and checked inside that program and NEVER WRITTEN HERE -- section
     # 9's architectural point is that a relying party must not hold a citizen's
     # key.
-    exec java -cp "$CLASSES" lks.evote.epic.Authenticate "$KEYDIR" "$ELECTION" "$CODE" "$OUT"
+    exec java -cp "$CLASSES" lks.evote.epic.Authenticate "$KEYDIR" "$ELECTION" "$CODE" \
+        "$CHALLENGE" "$OUT"
     ;;
 login)
     IDENTITY=${2:-}
@@ -164,16 +171,32 @@ login)
     [ -n "$IDENTITY" ] && [ -n "$KEYDIR" ] && [ -n "$ELECTION" ] && [ -n "$CODE" ] || {
         echo "usage: $0 login IDENTITY KEYDIR ELECTION CODE" >&2; exit 2; }
     mkdir -p out
-    # THE WHOLE AUTHENTICATION LEG IN ONE COMMAND -- steps 4 and 5 of section 9.
-    # It is what a phone will do: authenticate to the provider, then present the
-    # provider's assertion to roles/identity, which verifies it under the key it
-    # was PROVISIONED with and attests an age. THE PROVIDER'S STORE ANSWERS THE
-    # AGE AND THE DEVICE DOES NOT: a device that could assert an age could
-    # assert the wrong one.
+    # THE WHOLE AUTHENTICATION LEG IN ONE COMMAND, AND IT IS THREE ROUND TRIPS
+    # SINCE VERSION 2 -- evote.lks question 78. It is what a phone will do:
+    #
+    #   1. FETCH A CHALLENGE from the relying party. It minted it, it remembers
+    #      it, and it will SPEND it -- which is the half that makes an assertion
+    #      single-use rather than merely fresh.
+    #   2. AUTHENTICATE to the provider over that challenge. The device signs
+    #      it and so does the provider, so nothing here can answer a nonce the
+    #      device never saw.
+    #   3. PRESENT the assertion WITH the challenge it answers. The relying
+    #      party passes both to the forked verifier, which COMPARES them -- so a
+    #      client that names a different challenge is refused by a signature
+    #      rather than believed.
+    #
+    # THE PROVIDER'S STORE ANSWERS THE AGE AND THE DEVICE DOES NOT: a device
+    # that could assert an age could assert the wrong one.
+    CHALLENGE=$(curl -sf "$IDENTITY/challenge" \
+        | sed 's/.*"challenge":"\([0-9A-Fa-f]*\)".*/\1/')
+    [ -n "$CHALLENGE" ] || { echo "$IDENTITY/challenge issued nothing -- is that instance" >&2
+        echo "  configured for a device-bound provider? An instance that authenticates on a" >&2
+        echo "  bare code issues no challenge and says so (403)." >&2; exit 1; }
+    echo "  challenge     $CHALLENGE  -- minted by $IDENTITY, single-use there"
     java -cp "$CLASSES" lks.evote.epic.Authenticate "$KEYDIR" "$ELECTION" "$CODE" \
-        "out/assertion-$CODE.txt" | sed 's/^/  /'
-    python3 -c 'import json,sys;print(json.dumps({"assertion":open(sys.argv[1]).read()}))' \
-        "out/assertion-$CODE.txt" > out/login.json
+        "$CHALLENGE" "out/assertion-$CODE.txt" | sed 's/^/  /'
+    python3 -c 'import json,sys;print(json.dumps({"assertion":open(sys.argv[1]).read(),
+        "challenge":sys.argv[2]}))' "out/assertion-$CODE.txt" "$CHALLENGE" > out/login.json
     code=$(curl -s -o out/login-answer.json -w '%{http_code}' \
         -H 'Content-Type: application/json' --data-binary @out/login.json \
         "$IDENTITY/authenticate") || { echo "person_id did not answer" >&2; exit 1; }
@@ -183,7 +206,9 @@ login)
     case "$code" in
     200) echo "AUTHENTICATED, and the age is the PROVIDER'S STORE's answer. It says nothing"
          echo "about entitlement: the register's roll answers that (decision 11 keeps the"
-         echo "two facts in two hands)." ;;
+         echo "two facts in two hands)."
+         echo "AND THAT CHALLENGE IS NOW SPENT: presenting this file again is refused, which"
+         echo "is what version 2 bought and is worth seeing for yourself." ;;
     403) echo "REFUSED: that instance is not configured for this provider, and it will not"
          echo "guess (THE-ENROLMENT-SYNC.md section 8)." ;;
     *)   echo "REFUSED, and the reason above is person_id's own."
