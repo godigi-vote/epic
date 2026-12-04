@@ -19,7 +19,7 @@ import java.util.Locale;
  *
  * THE ORDER MATTERS AND IT IS THE DESIGN: the roll comes first, this enrols
  * somebody who is on it, and the register REFUSES a code it does not hold
- * (docs/THE-ENROLMENT-SYNC.md §2). So this program cannot create a voter, and
+ * (evote.lks's docs/THE-ENROLMENT-SYNC.md §2). So this program cannot create a voter, and
  * it does not check the roll either -- asking would make `epic.lks` a second
  * reader of the roll, and the register is the one party that answers *may this
  * person vote*. **It writes a mark and lets the register refuse it.**
@@ -58,7 +58,7 @@ public final class Enrol {
             System.err.println("usage: Enrol <keyDirectory> <electionHash> <code> <out.txt>"
                     + " [<enrolledOn:YYYY-MM-DD>]");
             System.err.println("  the code must ALREADY BE ON THE ROLL -- this writes a mark,"
-                    + " and roles/register/standin refuses one it does not hold");
+                    + " and the relying party refuses one its roll does not hold");
             System.exit(2);
         }
         Path keyDir = Path.of(args[0]);
@@ -72,7 +72,7 @@ public final class Enrol {
         if (!EnrolmentKeys.exists(keyDir, "enrolment")) {
             System.err.println("no enrolment authority key at " + keyDir
                     + "/enrolment.key -- run ./enrol.sh keys " + keyDir + " first, and"
-                    + " provision its public half into roles/register/standin");
+                    + " provision its public half into the relying party's registry tier");
             System.exit(1);
         }
         KeyPair authority = EnrolmentKeys.read(keyDir, "enrolment");
@@ -85,7 +85,8 @@ public final class Enrol {
             // anybody deciding that.
             System.err.println(code + " has already enrolled a device on this installation:"
                     + " refusing to replace it. Revocation is not built"
-                    + " (docs/THE-ENROLMENT-SYNC.md §6), so there is nothing here that may"
+                    + " (evote.lks's docs/THE-ENROLMENT-SYNC.md section 6), so there is"
+                    + " nothing here that may"
                     + " take an identity off a device.");
             System.exit(1);
         }
@@ -96,7 +97,7 @@ public final class Enrol {
         Path tsv = keyDir.resolve("devices.tsv");
         if (!Files.exists(tsv)) {
             Files.writeString(tsv, "# epic.lks's enrolments. THE DEVICE KEY LIVES HERE AND\n"
-                    + "# NOWHERE ELSE: docs/THE-ENROLMENT-SYNC.md section 4 forbids the\n"
+                    + "# NOWHERE ELSE: FORMATS.md section 2 forbids the\n"
                     + "# register from holding one, and this is why it does not have to.\n"
                     + "# code\tdevice_public_key\tenrolled_on\n", StandardCharsets.UTF_8);
         }

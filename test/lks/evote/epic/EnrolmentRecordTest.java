@@ -10,7 +10,7 @@ import java.util.Locale;
 
 /**
  * The enrolment record's format, checked against itself and against the file it
- * renders -- docs/THE-ENROLMENT-SYNC.md §4.
+ * renders -- FORMATS.md §2.
  *
  * WHAT THE NEGATIVES ARE FOR, and they are the reason this file is longer than
  * the positives: every one of them is a way a record could be accepted while

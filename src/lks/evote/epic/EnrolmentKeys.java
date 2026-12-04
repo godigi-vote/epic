@@ -29,7 +29,7 @@ import java.util.Set;
  * not reach here, and saying why is better than copying the ceremony:
  *
  *   - THE ENROLMENT AUTHORITY'S KEY signs a MARK on a roll row that already
- *     exists (docs/THE-ENROLMENT-SYNC.md §2). It cannot add a voter, so a
+ *     exists (evote.lks's docs/THE-ENROLMENT-SYNC.md §2). It cannot add a voter, so a
  *     program that can sign with it can tell the register that somebody
  *     enrolled -- and the register still refuses a code its roll does not hold.
  *     What makes it trustworthy is not how it was made but that the register

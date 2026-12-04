@@ -20,7 +20,7 @@ import java.util.Map;
 /**
  * AN AUTHENTICATION ASSERTION: `epic.lks` telling a relying party that one
  * enrolled identity authenticated, for one election -- step 4 of
- * docs/THE-ENROLMENT-SYNC.md §9, built 2026-12-05.
+ * FORMATS.md §3, built 2026-12-05.
  *
  * ====================================================================
  * IT IS THE PROVIDER'S WORD AND NOT A DEVICE'S
@@ -179,7 +179,7 @@ public record AuthAssertion(
      */
     public String render(String note) {
         StringBuilder sb = new StringBuilder();
-        sb.append("# AN AUTHENTICATION ASSERTION -- docs/THE-ENROLMENT-SYNC.md section 9.\n");
+        sb.append("# AN AUTHENTICATION ASSERTION -- epic.lks FORMATS.md section 3.\n");
         sb.append("# It says ONE ENROLLED IDENTITY AUTHENTICATED TO epic.lks, for ONE\n");
         sb.append("# election. It says NOTHING about eligibility and nothing about age:\n");
         sb.append("# the roll answers the first and the provider's own store the second.\n");

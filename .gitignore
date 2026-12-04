@@ -1,0 +1,20 @@
+# javac output from build.sh
+out/
+
+# Signing material NEVER belongs in this tree, and here that rule is sharper
+# than it is anywhere else: a device key binds a PERSON to a device, and an
+# enrolment authority key can tell a register that somebody enrolled. A leaked
+# one cannot be revoked -- revocation is not built (README.md) -- only abandoned.
+*.jks
+*.keystore
+*.p12
+*.key
+keystore.properties
+
+# Editors
+.idea/
+*.iml
+
+# Python bytecode
+__pycache__/
+*.pyc

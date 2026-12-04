@@ -51,8 +51,8 @@ public final class Keys {
     private static final String[] NAMES = {"enrolment", "assertion"};
 
     private static final String[] PROVISION_AS = {
-        "roles/register/standin, as ENROLMENT_KEY",
-        "roles/identity, as PROVIDER_KEY",
+        "evote.lks's roles/register/standin, as ENROLMENT_KEY",
+        "evote.lks's roles/identity,          as PROVIDER_KEY",
     };
 
     public static void main(String[] args) throws Exception {
@@ -87,7 +87,7 @@ public final class Keys {
 
         System.out.println();
         System.out.println("THE PUBLIC HALVES, which each recipient must be PROVISIONED with"
-                + " out of band -- docs/THE-ENROLMENT-SYNC.md section 8:");
+                + " out of band -- FORMATS.md section 1:");
         for (int i = 0; i < NAMES.length; i++) {
             KeyPair keys = EnrolmentKeys.read(keyDir, NAMES[i]);
             System.out.println();

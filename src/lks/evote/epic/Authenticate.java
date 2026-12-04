@@ -13,7 +13,8 @@ import java.util.Locale;
 /**
  * AUTHENTICATE ONE ENROLLED IDENTITY: the device proves possession to
  * `epic.lks`, and `epic.lks` writes the signed assertion a relying party will
- * verify -- step 4 of docs/THE-ENROLMENT-SYNC.md §9, built 2026-12-05.
+ * verify -- FORMATS.md §3, and step 4 of
+ * evote.lks's docs/THE-ENROLMENT-SYNC.md's flow. Built 2026-12-05.
  *
  *   java -cp &lt;classes&gt; lks.evote.epic.Authenticate \
  *       &lt;keyDirectory&gt; &lt;electionHash&gt; &lt;code&gt; &lt;out.txt&gt; [&lt;assertedAt&gt;]
@@ -78,7 +79,7 @@ public final class Authenticate {
         if (!EnrolmentKeys.exists(keyDir, "assertion")) {
             System.err.println("no assertion key at " + keyDir + "/assertion.key -- run"
                     + " ./enrol.sh keys " + keyDir + " first, and provision its public half"
-                    + " into roles/identity as PROVIDER_KEY");
+                    + " into the relying party's identity tier as PROVIDER_KEY");
             System.exit(1);
         }
         KeyPair provider = EnrolmentKeys.read(keyDir, "assertion");
@@ -116,7 +117,7 @@ public final class Authenticate {
                     + " " + Devices.file(keyDir) + " recorded for " + code + ": the key file"
                     + " beside it is NOT the device that enrolled, and no assertion will be"
                     + " written. Revocation is not built"
-                    + " (docs/THE-ENROLMENT-SYNC.md section 6).");
+                    + " (evote.lks's docs/THE-ENROLMENT-SYNC.md section 6).");
             System.exit(1);
         }
 

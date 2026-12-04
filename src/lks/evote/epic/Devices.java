@@ -19,7 +19,7 @@ import java.util.List;
  * device proof against the private key it had just signed with would be a
  * program agreeing with itself; verifying against the RECORDED public half is
  * what makes the enrolment load-bearing, so a device key that is not the
- * enrolled one is refused rather than believed. docs/THE-ENROLMENT-SYNC.md §4
+ * enrolled one is refused rather than believed. FORMATS.md §4
  * is why this binding may live only here: the register is forbidden to hold a
  * device key, and this is the file that means it does not have to.
  *

@@ -17,7 +17,7 @@ import java.util.Locale;
  * entry points already keep. (Named without their package path on purpose:
  * tools/isolation.py reads a package name as a DEPENDENCY, and this component
  * has none -- which is the property that lets a service fork it with
- * `java -cp epic/out/classes` and nothing else on the path.)
+ * `java -cp out/classes` and nothing else on the path.)
  *
  * ====================================================================
  * WHY THIS PROGRAM EXISTS AT ALL
@@ -109,7 +109,8 @@ public final class CheckEnrolment {
         } else {
             System.out.println("    --   NOT CHECKED: no authority key was given, so"
                     + " `authority_key` is the record's own word and nothing here tests it."
-                    + " A DEPLOYMENT MUST PASS ONE -- docs/THE-ENROLMENT-SYNC.md section 8.");
+                    + " A DEPLOYMENT MUST PASS ONE -- evote.lks's docs/THE-ENROLMENT-SYNC.md"
+                    + " section 8.");
         }
 
         System.out.println("verdict     " + (failures == 0 ? "accepted" : "refused"));

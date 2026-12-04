@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * AN ENROLMENT RECORD: `epic.lks` telling the roll's holder that one identity on
- * its roll has enrolled a device -- docs/THE-ENROLMENT-SYNC.md, built
+ * its roll has enrolled a device -- FORMATS.md §2, built
  * 2026-12-04.
  *
  * ====================================================================
@@ -172,7 +172,7 @@ public record EnrolmentRecord(
      */
     public String render(String note) {
         StringBuilder sb = new StringBuilder();
-        sb.append("# AN ENROLMENT RECORD -- docs/THE-ENROLMENT-SYNC.md.\n");
+        sb.append("# AN ENROLMENT RECORD -- epic.lks FORMATS.md section 2.\n");
         sb.append("# It says ONE IDENTITY ALREADY ON THE ROLL HAS ENROLLED A DEVICE.\n");
         sb.append("# It cannot create a voter: a code the roll does not hold is refused.\n");
         if (note != null && !note.isEmpty()) {

@@ -19,7 +19,7 @@ import java.util.Locale;
  * `witness/`'s two entry points already keep. (The class is named without its
  * package path in prose on purpose: tools/isolation.py reads a package name as a
  * DEPENDENCY, and this component has none -- the property that lets a service
- * fork it with `java -cp epic/out/classes` and nothing else on the path.)
+ * fork it with `java -cp out/classes` and nothing else on the path.)
  *
  * ====================================================================
  * WHY A FORKED PROGRAM AND NOT A LIBRARY CALL
@@ -144,7 +144,7 @@ public final class CheckAssertion {
         } else {
             System.out.println("    --   NOT CHECKED: no provider key was given, so"
                     + " `provider_key` is the assertion's own word and nothing here tests"
-                    + " it. A DEPLOYMENT MUST PASS ONE -- docs/THE-ENROLMENT-SYNC.md"
+                    + " it. A DEPLOYMENT MUST PASS ONE -- FORMATS.md"
                     + " section 8.");
         }
 

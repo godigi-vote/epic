@@ -12,7 +12,7 @@ import java.util.HexFormat;
 /**
  * The authentication assertion's format and the device proof under it, checked
  * against themselves and against the file one renders --
- * docs/THE-ENROLMENT-SYNC.md §9, step 4.
+ * FORMATS.md §3 and §4.
  *
  * WHAT THE NEGATIVES ARE FOR. Every one of them is a way a relying party could
  * be told that the wrong person authenticated, or that somebody authenticated

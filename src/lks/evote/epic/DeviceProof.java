@@ -9,7 +9,7 @@ import java.time.Instant;
 
 /**
  * THE DEVICE'S PROOF OF POSSESSION, and the one artefact in this flow that
- * NEVER LEAVES `epic.lks` -- docs/THE-ENROLMENT-SYNC.md §9, built 2026-12-05.
+ * NEVER LEAVES `epic.lks` -- FORMATS.md §4, built 2026-12-05.
  *
  * ====================================================================
  * WHY IT IS A SEPARATE FORMAT AND WHY IT GOES NOWHERE
