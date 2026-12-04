@@ -2,16 +2,19 @@
 # `epic.lks` ON A LAPTOP: the identity provider's enrolment side, as a harness.
 # docs/THE-ENROLMENT-SYNC.md, built 2026-12-04.
 #
-#   ./enrol.sh keys KEYDIR                      # the enrolment authority's key
-#   ./enrol.sh key  KEYDIR                      # print its PUBLIC half
+#   ./enrol.sh keys KEYDIR                      # BOTH keys: enrolment, assertion
+#   ./enrol.sh key  KEYDIR [enrolment|assertion]  # print a PUBLIC half
 #   ./enrol.sh one  KEYDIR ELECTION CODE [OUT]  # enrol one identity
 #   ./enrol.sh roll KEYDIR ELECTION ROLL.TSV N  # enrol the first N eligible
 #   ./enrol.sh deliver REGISTER RECORD          # hand a record to the register
+#   ./enrol.sh auth KEYDIR ELECTION CODE [OUT]  # AUTHENTICATE one enrolled code
+#   ./enrol.sh login IDENTITY KEYDIR ELECTION CODE  # drive the whole leg
 #
-#     KEYDIR    where the authority key and the per-device keys live
+#     KEYDIR    where the two authority keys and the per-device keys live
 #     ELECTION  the sealed manifest_hash -- roles/manifest /manifest/hash
 #     ROLL.TSV  campus/out/roll.tsv, or any file in its grammar
 #     REGISTER  roles/register/standin's base URL
+#     IDENTITY  roles/identity's base URL
 #
 # WHAT THIS IS AND IS NOT. `epic.lks` IS OUR SUBSTITUTE FOR eParaksts, and it
 # IDENTIFIES A PERSON IN OUR SCOPE -- question 76, 2026-12-04. The Android
@@ -38,7 +41,7 @@ cd "$(dirname "$0")"
 
 CLASSES=out/classes
 mode=${1:-}
-[ -n "$mode" ] || { sed -n '2,10p' "$0"; exit 2; }
+[ -n "$mode" ] || { sed -n '2,13p' "$0"; exit 2; }
 
 mkdir -p "$CLASSES"
 javac -Xlint:all -d "$CLASSES" $(find src -name '*.java')
@@ -47,24 +50,36 @@ case "$mode" in
 keys)
     KEYDIR=${2:-}
     [ -n "$KEYDIR" ] || { echo "usage: $0 keys KEYDIR" >&2; exit 2; }
-    if [ -f "$KEYDIR/enrolment.key" ]; then
-        echo "an enrolment authority key is already at $KEYDIR/enrolment.key (not replaced)"
-        echo "  a second key is a second identity provider: retire this one deliberately."
-        exit 0
-    fi
     mkdir -p "$KEYDIR"
     chmod 700 "$KEYDIR"
+    # IT NO LONGER BAILS WHEN ONE KEY EXISTS, and that is 2026-12-05's change
+    # rather than a loosening: there are TWO keys now, and an installation that
+    # already had an enrolment key would otherwise have been unable to acquire
+    # an assertion key without deleting the key every delivered record verifies
+    # under. Keys refuses to replace EACH half on its own, which is where that
+    # refusal belongs -- a shell may not decide it (question 43's neighbour: a
+    # shell that decided this would be a second implementation of the rule).
     java -cp "$CLASSES" lks.evote.epic.Keys "$KEYDIR"
     echo
-    echo "PROVISION THE PUBLIC HALF INTO roles/register/standin as ENROLMENT_KEY."
-    echo "Until it is there, that register accepts no enrolments at all -- which is an"
+    echo "PROVISION THE TWO PUBLIC HALVES INTO TWO SERVICES, out of band:"
+    echo "  enrolment -> roles/register/standin, as ENROLMENT_KEY"
+    echo "  assertion -> roles/identity,         as PROVIDER_KEY"
+    echo "Until each is there, that service accepts nothing of the kind -- which is an"
     echo "operator declaring exactly that, not a fault (THE-ENROLMENT-SYNC.md section 8)."
     exit 0
     ;;
 key)
     KEYDIR=${2:-}
-    [ -n "$KEYDIR" ] || { echo "usage: $0 key KEYDIR" >&2; exit 2; }
-    exec cat "$KEYDIR/enrolment.pub"
+    WHICH=${3:-enrolment}
+    [ -n "$KEYDIR" ] || { echo "usage: $0 key KEYDIR [enrolment|assertion]" >&2; exit 2; }
+    case "$WHICH" in
+    enrolment|assertion) ;;
+    *) echo "there are two keys and they go to two services: enrolment|assertion" >&2
+       exit 2 ;;
+    esac
+    [ -f "$KEYDIR/$WHICH.pub" ] || {
+        echo "no $WHICH key at $KEYDIR/$WHICH.pub -- run: $0 keys $KEYDIR" >&2; exit 1; }
+    exec cat "$KEYDIR/$WHICH.pub"
     ;;
 one)
     KEYDIR=${2:-}
@@ -125,8 +140,59 @@ deliver)
     esac
     exit 0
     ;;
+auth)
+    KEYDIR=${2:-}
+    ELECTION=${3:-}
+    CODE=${4:-}
+    OUT=${5:-out/assertion-$CODE.txt}
+    [ -n "$KEYDIR" ] && [ -n "$ELECTION" ] && [ -n "$CODE" ] || {
+        echo "usage: $0 auth KEYDIR ELECTION CODE [OUT]" >&2; exit 2; }
+    mkdir -p out
+    # AUTHENTICATION IS NOT ENROLMENT, and this verb refuses a code that has not
+    # enrolled: enrolment authorises authentication (question 76), so the order
+    # is the design and not a convenience. The device's own proof of possession
+    # is made and checked inside that program and NEVER WRITTEN HERE -- section
+    # 9's architectural point is that a relying party must not hold a citizen's
+    # key.
+    exec java -cp "$CLASSES" lks.evote.epic.Authenticate "$KEYDIR" "$ELECTION" "$CODE" "$OUT"
+    ;;
+login)
+    IDENTITY=${2:-}
+    KEYDIR=${3:-}
+    ELECTION=${4:-}
+    CODE=${5:-}
+    [ -n "$IDENTITY" ] && [ -n "$KEYDIR" ] && [ -n "$ELECTION" ] && [ -n "$CODE" ] || {
+        echo "usage: $0 login IDENTITY KEYDIR ELECTION CODE" >&2; exit 2; }
+    mkdir -p out
+    # THE WHOLE AUTHENTICATION LEG IN ONE COMMAND -- steps 4 and 5 of section 9.
+    # It is what a phone will do: authenticate to the provider, then present the
+    # provider's assertion to roles/identity, which verifies it under the key it
+    # was PROVISIONED with and attests an age. THE PROVIDER'S STORE ANSWERS THE
+    # AGE AND THE DEVICE DOES NOT: a device that could assert an age could
+    # assert the wrong one.
+    java -cp "$CLASSES" lks.evote.epic.Authenticate "$KEYDIR" "$ELECTION" "$CODE" \
+        "out/assertion-$CODE.txt" | sed 's/^/  /'
+    python3 -c 'import json,sys;print(json.dumps({"assertion":open(sys.argv[1]).read()}))' \
+        "out/assertion-$CODE.txt" > out/login.json
+    code=$(curl -s -o out/login-answer.json -w '%{http_code}' \
+        -H 'Content-Type: application/json' --data-binary @out/login.json \
+        "$IDENTITY/authenticate") || { echo "person_id did not answer" >&2; exit 1; }
+    echo "$IDENTITY/authenticate answered $code"
+    cat out/login-answer.json
+    echo
+    case "$code" in
+    200) echo "AUTHENTICATED, and the age is the PROVIDER'S STORE's answer. It says nothing"
+         echo "about entitlement: the register's roll answers that (decision 11 keeps the"
+         echo "two facts in two hands)." ;;
+    403) echo "REFUSED: that instance is not configured for this provider, and it will not"
+         echo "guess (THE-ENROLMENT-SYNC.md section 8)." ;;
+    *)   echo "REFUSED, and the reason above is person_id's own."
+         exit 1 ;;
+    esac
+    exit 0
+    ;;
 *)
-    sed -n '2,10p' "$0"
+    sed -n '2,13p' "$0"
     exit 2
     ;;
 esac
