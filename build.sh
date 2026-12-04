@@ -17,3 +17,4 @@ javac -Xlint:all -d "$CLASSES" $(find src test -name '*.java')
 echo "compiled with a JDK and nothing else"
 java -cp "$CLASSES" lks.evote.epic.EnrolmentRecordTest
 java -cp "$CLASSES" lks.evote.epic.AuthAssertionTest
+java -cp "$CLASSES" lks.evote.epic.VouchersTest

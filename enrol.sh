@@ -1,10 +1,11 @@
 #!/bin/sh
 # `epic.lks` ON A LAPTOP: the identity provider's enrolment side, as a harness.
-# docs/THE-ENROLMENT-SYNC.md, built 2026-12-04.
+# FORMATS.md. Built 2026-12-04, and a separate product since 2026-12-05.
 #
 #   ./enrol.sh keys KEYDIR                      # BOTH keys: enrolment, assertion
 #   ./enrol.sh key  KEYDIR [enrolment|assertion]  # print a PUBLIC half
-#   ./enrol.sh one  KEYDIR ELECTION CODE [OUT]  # enrol one identity
+#   ./enrol.sh vouchers KEYDIR HANDOUT.txt ROLL.TSV N   # mint N, ONCE
+#   ./enrol.sh one  KEYDIR ELECTION CODE VOUCHER [OUT]   # enrol one identity
 #   ./enrol.sh roll KEYDIR ELECTION ROLL.TSV N  # enrol the first N eligible
 #   ./enrol.sh deliver REGISTER RECORD          # hand a record to the register
 #   ./enrol.sh auth KEYDIR ELECTION CODE CHALLENGE [OUT]   # AUTHENTICATE one
@@ -14,6 +15,8 @@
 #     ELECTION  the sealed manifest_hash -- roles/manifest /manifest/hash
 #     ROLL.TSV  campus/out/roll.tsv, or any file in its grammar
 #     REGISTER  roles/register/standin's base URL
+#     VOUCHER   the one-time code an organiser handed to that person IN PERSON.
+#               Bound to THAT code and single-use -- evote.lks question 76
 #     IDENTITY  the relying party's identity tier -- its /challenge is fetched
 #     CHALLENGE 32 bytes of hex the RELYING PARTY minted. NOT OURS TO INVENT:
 #               a nonce the asserting party chose for itself proves nothing
@@ -43,7 +46,7 @@ cd "$(dirname "$0")"
 
 CLASSES=out/classes
 mode=${1:-}
-[ -n "$mode" ] || { sed -n '2,13p' "$0"; exit 2; }
+[ -n "$mode" ] || { sed -n "2,16p" "$0"; exit 2; }
 
 mkdir -p "$CLASSES"
 javac -Xlint:all -d "$CLASSES" $(find src -name '*.java')
@@ -83,15 +86,31 @@ key)
         echo "no $WHICH key at $KEYDIR/$WHICH.pub -- run: $0 keys $KEYDIR" >&2; exit 1; }
     exec cat "$KEYDIR/$WHICH.pub"
     ;;
+vouchers)
+    KEYDIR=${2:-}
+    HANDOUT=${3:-}
+    ROLL=${4:-}
+    N=${5:-10}
+    [ -n "$KEYDIR" ] && [ -n "$HANDOUT" ] && [ -s "$ROLL" ] || {
+        echo "usage: $0 vouchers KEYDIR HANDOUT.txt ROLL.TSV [N]" >&2; exit 2; }
+    mkdir -p "$(dirname "$HANDOUT")"
+    exec java -cp "$CLASSES" lks.evote.epic.IssueVouchers "$KEYDIR" "$HANDOUT" \
+        --roll "$ROLL" "$N"
+    ;;
 one)
     KEYDIR=${2:-}
     ELECTION=${3:-}
     CODE=${4:-}
-    OUT=${5:-out/enrolment-$CODE.txt}
-    [ -n "$KEYDIR" ] && [ -n "$ELECTION" ] && [ -n "$CODE" ] || {
-        echo "usage: $0 one KEYDIR ELECTION CODE [OUT]" >&2; exit 2; }
+    VOUCHER=${5:-}
+    OUT=${6:-out/enrolment-$CODE.txt}
+    [ -n "$KEYDIR" ] && [ -n "$ELECTION" ] && [ -n "$CODE" ] && [ -n "$VOUCHER" ] || {
+        echo "usage: $0 one KEYDIR ELECTION CODE VOUCHER [OUT]" >&2
+        echo "  the VOUCHER is what an organiser handed that person in person -- mint" >&2
+        echo "  them with: $0 vouchers KEYDIR HANDOUT.txt ROLL.TSV N" >&2
+        exit 2; }
     mkdir -p out
-    exec java -cp "$CLASSES" lks.evote.epic.Enrol "$KEYDIR" "$ELECTION" "$CODE" "$OUT"
+    exec java -cp "$CLASSES" lks.evote.epic.Enrol "$KEYDIR" "$ELECTION" "$CODE" "$VOUCHER" \
+        "$OUT"
     ;;
 roll)
     KEYDIR=${2:-}
@@ -106,12 +125,38 @@ roll)
     # flow -- the register is first. A code this misses is a person who cannot
     # authenticate; a code the register does not hold is refused by the
     # register, not by this loop.
-    enrolled=0
-    awk -F'\t' '$1 == "V" && $5 == "yes" { print $3 }' "$ROLL" | head -n "$N" | while read -r code; do
-        java -cp "$CLASSES" lks.evote.epic.Enrol "$KEYDIR" "$ELECTION" "$code" \
+    #
+    # ====================================================================
+    # THE HANDOVER IS SIMULATED HERE, AND THAT IS THE SECOND SENTENCE THIS
+    # HARNESS HAS TO CARRY
+    # ====================================================================
+    #
+    # Question 76 put a one-time code in an ORGANISER's hand and a PERSON's,
+    # and this loop holds both halves: it mints a voucher and redeems it in the
+    # same breath, so NOBODY HANDED ANYTHING TO ANYBODY. What that
+    # demonstrates is the code path and not a handover -- exactly as THE DEVICE
+    # IS SIMULATED covers the key, and for the same reason: a harness that
+    # enrols a thousand identities in a second is evidence about code and
+    # nothing else.
+    #
+    # THE REAL PROCEDURE IS TWO COMMANDS AND TWO PEOPLE: an organiser runs
+    # `vouchers` once and hands the sheet out in person; each student's device
+    # runs `one` with their own voucher. That is what `vouchers` exists for, and
+    # it is why this loop is not the thing to copy into a rollout.
+    echo "THE HANDOVER IS SIMULATED: this mints and redeems in one breath, so it shows the"
+    echo "code path and NOT that anybody handed anything to anybody (question 76)."
+    java -cp "$CLASSES" lks.evote.epic.IssueVouchers "$KEYDIR" out/handout-harness.txt \
+        --roll "$ROLL" "$N" | sed 's/^/  /'
+    awk -F'\t' '$1 !~ /^#/ && NF == 2 { print $1, $2 }' out/handout-harness.txt \
+        | while read -r code voucher; do
+        [ -f "out/records/$code.txt" ] && continue
+        java -cp "$CLASSES" lks.evote.epic.Enrol "$KEYDIR" "$ELECTION" "$code" "$voucher" \
             "out/records/$code.txt" > /dev/null
         echo "  enrolled $code"
     done
+    rm -f out/handout-harness.txt
+    echo "the harness's handout sheet is DELETED -- it was a list of bearer secrets, and the"
+    echo "store beside it keeps only hashes, so none of them can be printed again."
     echo "records are in out/records/ -- deliver each one with: $0 deliver REGISTER FILE"
     echo "NOTHING IS A MARK YET: the register sets enrolled_on only for a code on its roll."
     exit 0
@@ -217,7 +262,7 @@ login)
     exit 0
     ;;
 *)
-    sed -n '2,13p' "$0"
+    sed -n '2,22p' "$0"
     exit 2
     ;;
 esac

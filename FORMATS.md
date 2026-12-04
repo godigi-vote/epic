@@ -208,7 +208,44 @@ one out first.
 
 ---
 
-## 7. A note on the paths these sources name
+## 7. The enrolment voucher, which is deliberately NOT a wire format
+
+**Built 2026-12-05, `evote.lks` question 76**, and it is in this file only so that nobody implements
+it from a guess. **A voucher never crosses a party boundary as bytes**: it is a short secret an
+organiser hands to a person on paper and that person types into a device, and the only thing that
+checks one is `epic.lks` itself. So there is no layout to agree on, and a relying party neither sees
+a voucher nor needs to know that one existed.
+
+**What it is.** 12 characters of **Crockford's base32** — no `I`, `L`, `O` or `U`, because those are
+the characters a person transcribes wrongly — in groups of four, from `SecureRandom`. That is **60
+bits**. On redemption the typed value is **normalised** (upper case, dashes and spaces dropped, `O`
+to `0`, `I` and `L` to `1`), and **that normalisation is part of the secret's definition rather than
+a convenience**: the hash is over the normalised form, so an implementation that normalised
+differently would refuse valid vouchers.
+
+**EACH ONE IS BOUND TO ONE ROLL CODE, and that is the part that is not optional.** One redeemable for
+any code would enrol as **whoever the thief names**, which is strictly worse than the bearer risk the
+answer accepted. Bound, the honest sentence is *whoever takes it enrols as THAT voter* — one person,
+in person, once.
+
+**THE STORE HOLDS `H(code | secret)` AND NOT SECRETS**, so `epic.lks` cannot print a voucher twice:
+the handout sheet is written once by the act that mints it, and an organiser who loses it **issues
+new vouchers** rather than recovering old ones. A list that can be reprinted is a list that can be
+handed over twice. The hash is bound to the code so one leaked store is not one search against every
+entry.
+
+**WHAT IT IS NOT: a password hash.** A voucher is 60 random bits, so there is no dictionary to
+resist, and an offline search for one entry is 2^60 — adequate because a voucher is single-use, names
+one person, and exists for the days before an election rather than forever. **A real deployment wants
+a KDF here**, and the reason this one does not have it is that reason rather than an oversight.
+
+**AND THERE IS NO ONLINE GUESSING SURFACE TODAY**, because redemption happens in a program on the
+organiser's laptop. **The day a phone redeems against a service, that service needs a rate limit and
+must collapse two verdicts into one**: `epic.lks` tells *no voucher* from *wrong secret* because its
+caller is the organiser's own program and has to distinguish somebody never issued one from somebody
+who mistyped — over a wire that distinction is an oracle for which codes have vouchers.
+
+## 8. A note on the paths these sources name
 
 **The class comments in `src/` refer to `roles/identity`, `roles/register/standin`, `roles/manifest`,
 `publish/close.sh`, `docs/STATUS.md` and numbered questions and decisions. Those are all

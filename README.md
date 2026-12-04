@@ -23,8 +23,11 @@ normative statement of the bytes, and it is this product's and not a relying par
 it is scoped to the staged election, and no artefact it produces may be mistaken for one produced
 with the real thing.
 
-**THE DEVICE IS SIMULATED.** In the real thing a device key is generated inside StrongBox and
-**cannot leave the phone**; here it is a file under a key directory. **A harness that enrols a
+**THE DEVICE IS SIMULATED, AND SO IS THE HANDOVER.** In the real thing a device key is generated
+inside StrongBox and **cannot leave the phone**; here it is a file under a key directory. And
+question 76's one-time voucher is meant to pass from an organiser's hand to a person's — which
+`./enrol.sh roll` does to itself, so a run of it demonstrates the code path and **not that anybody
+handed anything to anybody**. **A harness that enrols a
 thousand identities in a second is evidence about code and nothing else** — and the day a phone
 performs an authentication is the day that sentence changes.
 
@@ -48,7 +51,8 @@ enrolment authorises **authentication**, not eligibility. In the real system PML
 ./check.sh                                        # the one command: compile and check
 ./enrol.sh keys out/keys                          # BOTH keys, once
 ./enrol.sh key  out/keys assertion                # a public half, to PROVISION
-./enrol.sh one  out/keys <ELECTION> <CODE>        # enrol one identity
+./enrol.sh vouchers out/keys handout.txt <ROLL.TSV> 20   # mint N, ONCE
+./enrol.sh one  out/keys <ELECTION> <CODE> <VOUCHER>     # enrol one identity
 ./enrol.sh roll out/keys <ELECTION> <ROLL.TSV> 20 # enrol the first N eligible
 ./enrol.sh deliver <REGISTER> out/records/<CODE>.txt
 ./enrol.sh auth out/keys <ELECTION> <CODE> <CHALLENGE>   # AUTHENTICATE one
@@ -65,7 +69,9 @@ enrolment authority must not silently invalidate every authentication.
 |---|---|
 | `src/.../EnrolmentRecord.java` | the `0x50` format — 74 fixed big-endian signed bytes, rendered as text with the clear code beside the hash that was signed |
 | `src/.../CheckEnrolment.java` | **what the roll's holder forks.** Exit 0 accepted, 1 refused, and *unreadable* is its own verdict |
-| `src/.../Enrol.java` | binds a device key to one code, records the binding **here and nowhere else**, and signs the mark |
+| `src/.../Enrol.java` | **redeems the organiser's one-time voucher**, binds a device key to one code, records the binding **here and nowhere else**, and signs the mark |
+| `src/.../Vouchers.java` | the one-time codes: minted from `SecureRandom`, **bound to one roll code**, stored as `H(code \| secret)` so none can be printed twice |
+| `src/.../IssueVouchers.java` | mints a batch and writes the handout sheet **once**, 0600, with the warning on the sheet itself |
 | `src/.../AuthAssertion.java` | the `0x51` format — **106 signed bytes at version 2**, with a 32-byte **challenge the relying party minted** and `asserted_at` in milliseconds |
 | `src/.../DeviceProof.java` | the `0x52` format — the device's proof of possession **over that same challenge**, and **it never leaves this product** |
 | `src/.../Authenticate.java` | the authenticator: the device signs, this verifies that **against the binding `devices.tsv` recorded**, and only then signs the assertion |
@@ -74,6 +80,7 @@ enrolment authority must not silently invalidate every authentication.
 | `src/.../Keys.java` | the two authority keys, each **refused a replacement** on its own |
 | `test/.../EnrolmentRecordTest.java` | **18 checks** — the layout, the round trip, and six refusals |
 | `test/.../AuthAssertionTest.java` | **36 checks** — the layout, the round trip to the millisecond, the challenge compared and edited, freshness on both sides, and a device that is not the enrolled one |
+| `test/.../VouchersTest.java` | **20 checks** — the alphabet, normalisation, the binding, and every refusal: no voucher, another person's, mistyped, already redeemed, and a store with two for one code |
 
 ## IT DEPENDS ON NOTHING, and that is a property rather than a boast
 
@@ -123,10 +130,16 @@ refused rather than believed.
 - **Revocation.** A lost or replaced device leaves a row that still says *eligible*, and there is
   nothing here that may take an identity off a device. The relying party's own withdrawal mechanism
   is the real system's answer; this product's is undecided.
-- **One-time enrolment codes.** `evote.lks` question 76 decided on 2026-12-05 that an organiser hands
-  out a one-time code bound to **one** roll code, and the device redeems it. **Not built.** Until it
-  is, what this product can support is *a device bound to a code that was on the roll* and not *a
-  device handed to the person that code names*.
+- ~~**One-time enrolment codes.**~~ **BUILT 2026-12-05** — [`FORMATS.md`](FORMATS.md) §7. An
+  organiser mints a sheet with `./enrol.sh vouchers`, hands each code to that person **in person**,
+  and the device redeems it. **A SECOND ENROLMENT OF ONE CODE IS NOW REFUSED THREE TIMES**, in three
+  parties' hands: the voucher is spent, the device key file exists, and the relying party's own
+  `UPDATE ... WHERE enrolled_on IS NULL` changes no row.
+
+  **AND THE HANDOVER IS SIMULATED IN THE HARNESS**, which is the second sentence this product has to
+  carry beside *the device is simulated*: `./enrol.sh roll` mints and redeems in one breath, so
+  **nobody hands anything to anybody** and what it shows is the code path. The real procedure is two
+  commands and two people.
 - ~~**Single-use assertions.**~~ **BUILT 2026-12-05** — `auth_assertion 2` carries a 32-byte
   challenge the relying party minted, and the device signs over it too, so this product cannot answer
   a nonce the device never saw. **The half that is not here is the memory**: minting, spending and
