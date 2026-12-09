@@ -1,5 +1,30 @@
 # `epic.lks` — an identity provider, on a laptop
 
+## What this is published as, and what it is not open to — added 2026-12-09
+
+**THIS REPOSITORY IS PUBLISHED.** Decided 2026-12-09, reversing `evote.lks` question 79's *"the
+option is protected by NOT publishing"*: **this is the part that makes the staged run reproducible,
+and seven published documents in `evote.lks` already describe it** — including that project's
+`docs/THE-IDENTITY-APP.md`, which is about nothing else. **A reference a reader cannot follow is
+worth less than the option that withholding it preserved.**
+
+**AUTHORSHIP, stated here because publishing is what obliges it.** This project is **about 95%
+AI-built** — the author's own estimate, not a measurement. **The measurable half travels with the
+history**: every commit carries a `Co-Authored-By` trailer naming the model, and anybody who clones
+this repository can count them. **The decisions, the corrections and the objections are the
+author's.**
+
+**CONTRIBUTIONS ARE NOT ACCEPTED.** Open to use, closed to contribution — `LICENSING.md`, decided
+2026-12-05 and carried here with the terms. **The reason is not unfriendliness: an un-agreed
+contribution means the copyright is no longer held by one party**, and only a holder of all of it can
+offer terms other than Apache-2.0 later. Pull requests and issues are switched off rather than
+ignored. **Staging, testing and integration are a different conversation, reachable by agreement.**
+
+**AND THE CONSEQUENCE ACCEPTED BY PUBLISHING, in one line:** the Apache-2.0 grant on **this version**
+cannot be retracted. **What it does not do is bind the copyright holder** — future versions may be
+licensed differently by whoever holds all of the copyright, which is why an analogue under another
+name is not needed to keep that freedom.
+
 **A separate product since 2026-12-05**, when `evote.lks` question 77 was decided: an identity
 provider is a different product with a different audience, and **one that lives inside the election
 system it authenticates for is a conflation somebody will eventually object to.** It was built inside
