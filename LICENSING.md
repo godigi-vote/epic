@@ -8,7 +8,7 @@
 | **the open half** | **Apache License 2.0** |
 | **the other half** | **commercial terms on request.** Not drafted; there is nothing to sell yet |
 | **published?** | **no, and that is the decision** — [nothing here has reached anybody, so every option stays open](#decided-2026-12-05--the-terms-stay-as-carried-and-this-is-not-published-yet) |
-| **copyright holder** | **Karlis Laganovskis**, 2026 |
+| **copyright holder** | **SIA LK Solutions**, reg. **40203383781**, 2026 — the economic rights were assigned by the author on **2026-12-10**, the same instrument that covers `evote.lks`. **Authorship, and the moral rights, remain Kārlis Laganovskis's** |
 | **written by** | not a lawyer |
 
 ## Why these terms and not a choice made freshly
