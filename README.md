@@ -1,5 +1,28 @@
 # `epic.lks` — an identity provider, on a laptop
 
+## Check what you cloned — added 2026-12-10, because a clone could not
+
+**This repository's tag is signed, and until today a reader had no way to check it.** A fresh clone
+answered `gpg: Can't check signature: No public key`, because the key was published in the sibling
+repository and not in this one. **It is here now:**
+
+    gpg --import signing-key.asc
+    git verify-tag assignment-2026-12-10
+
+**Fingerprint `287C B2BB E4C2 F9D1 D335  D118 F925 ABD2 C3C5 B781`**, Ed25519, `Kārlis Laganovskis
+(godigi.vote release signing) <security@godigi.vote>`. **The same key signs `evote.lks`**, and the
+full statement of what it signs, what it does not mean and how to check the published page lives
+there: **`SIGNING.md` in [`godigi-vote/verifier`](https://github.com/godigi-vote/verifier)**. The key
+file is duplicated here deliberately — **a public key does not drift, and a repository that needs a
+second repository to be verifiable is not verifiable.**
+
+**`assignment-2026-12-10` is not a release tag.** It names the commit this project's rights
+assignment names, which is why its message says so.
+
+**And the warning a stranger will see is correct**: `This key is not certified with a trusted
+signature` means *you have not told gpg to trust this key*, which is what the fingerprint above is
+for. A clone that verified without it would mean the reader had already trusted us.
+
 ## What this is published as, and what it is not open to — added 2026-12-09
 
 **THIS REPOSITORY IS PUBLISHED.** Decided 2026-12-09, reversing `evote.lks` question 79's *"the
